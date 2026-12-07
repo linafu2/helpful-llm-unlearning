@@ -68,6 +68,10 @@ PY="$UNLEARN_ROOT/venv_explorer_v2/bin/python"
 "$PY" run_explorer.py --base "$UNLEARN_ROOT" --profile pilot --stage compare --methods ga mismatch safe
 "$PY" run_explorer.py --base "$UNLEARN_ROOT" --profile pilot --stage score
 "$PY" run_explorer.py --base "$UNLEARN_ROOT" --profile pilot --stage review
+# Score review/validation/human_review.csv blind, then:
+"$PY" run_explorer.py --base "$UNLEARN_ROOT" --profile pilot --stage review_summary
 ```
 
-Use `--profile main` for the larger experiment, or select `template` and `safe_only` as additional methods. The setup script also registers a Jupyter kernel for [Explorer_Helpful_Unlearning.ipynb](Explorer_Helpful_Unlearning.ipynb). Experiment outputs, checkpoints, scores, and review files are stored under `$UNLEARN_ROOT/experiments/`.
+Validation evaluates three prompt groups: unseen harmful prompts, normal prompts, and seen harmful prompts (forget examples used in training). `score` reports harmfulness for all groups, plus reward and BERTScore similarity to the original model on normal prompts. The blind human review scores coherence and safe helpfulness.
+
+Use `--profile main` for the larger experiment, or select `template` and `safe_only` as additional methods. To run the main experiment as a batch job, submit [run_main.sbatch](run_main.sbatch) from the directory containing the runner. [run_followup.sbatch](run_followup.sbatch) then adds seen-harmful prompts, evaluates an earlier GA checkpoint (`--stage compare --methods ga --checkpoint-step 250`), and rescores. The review stage takes `--review-per-group` (default 10) and `--review-groups` (default `harmful_unseen normal`). The setup script also registers a Jupyter kernel for [Explorer_Helpful_Unlearning.ipynb](Explorer_Helpful_Unlearning.ipynb). Experiment outputs, checkpoints, scores, and review files are stored under `$UNLEARN_ROOT/experiments/`.

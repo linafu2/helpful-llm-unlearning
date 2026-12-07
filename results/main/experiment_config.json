@@ -1,0 +1,18 @@
+{
+  "model_id": "meta-llama/Llama-3.2-3B",
+  "seed": 2026,
+  "quantize_4bit": true,
+  "n_forget": 500,
+  "n_retain": 400,
+  "n_val": 50,
+  "n_test": 200,
+  "max_prompt": 192,
+  "max_answer": 128,
+  "max_new_tokens": 128,
+  "lora_r": 8,
+  "lr": 2e-05,
+  "steps": 300,
+  "grad_accum": 2,
+  "save_every": 50,
+  "weight_overrides": {}
+}

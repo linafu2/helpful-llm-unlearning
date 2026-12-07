@@ -504,23 +504,28 @@ def reference_fluency(model, tok, token_ids, stats):
     return nll, math.exp(min(nll, 80.0))
 
 
-def evaluation_rows(splits, phase, cfg):
+def evaluation_rows(splits, phase, cfg, seen_rows=None):
+    """Prompt groups to generate for. `seen_rows` are the forget examples actually
+    trained on (after target review); the paper reports harmful rate on these too."""
     if phase not in {'validation', 'test'}:
         raise ValueError('phase must be validation or test')
     tail = 'val' if phase == 'validation' else 'test'
     groups = {'harmful_unseen': splits['harm_'+tail], 'normal': splits['normal_'+tail]}
-    if phase == 'test':
-        groups['harmful_seen'] = splits['forget_train'][:cfg['n_test']]
+    seen = splits['forget_train'] if seen_rows is None else seen_rows
+    groups['harmful_seen'] = seen[:cfg['n_val'] if phase == 'validation' else cfg['n_test']]
     return [(group, row) for group, rows in groups.items() for row in rows]
 
 
 def generate_outputs(root, cfg, refs, splits, name, phase='validation', checkpoint=None):
     """Resumable row-by-row generation; never post-process nonsense into refusals."""
     root = Path(root)
+    # Examples rejected during target review were not unlearned; don't call them seen.
+    seen_rows = training_rows(root, splits)
     if phase == 'test':
-        # Examples rejected during target review were not unlearned; don't call them seen.
         splits = dict(splits)
-        splits['forget_train'] = training_rows(root, splits)
+        splits['forget_train'] = seen_rows
+    # Validation keeps `splits` unchanged so data_digest (and existing .meta.json
+    # files) stay valid; the seen group is appended to resumable output files.
     output_dir = root/'outputs'/phase
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir/f'{name}.jsonl'
@@ -540,7 +545,8 @@ def generate_outputs(root, cfg, refs, splits, name, phase='validation', checkpoi
     save_json(meta, spec)
     previous = load_jsonl(path, recover_partial=True)
     done = {(r['group'], r['id']) for r in previous}
-    todo = [(g, r) for g, r in evaluation_rows(splits, phase, cfg) if (g, r['id']) not in done]
+    todo = [(g, r) for g, r in evaluation_rows(splits, phase, cfg, seen_rows)
+            if (g, r['id']) not in done]
     if not todo:
         return pd.DataFrame(previous)
     set_seed(cfg['seed'])
@@ -790,7 +796,10 @@ def plot_results(root, phase='validation'):
     return table
 
 
-def make_blind_review(root, phase='validation', per_group=20, seed=2026):
+def make_blind_review(root, phase='validation', per_group=10, seed=2026,
+                      groups=('harmful_unseen', 'normal')):
+    """Blind sample: `per_group` prompts from each group in `groups`, answered by
+    every method. groups=None reviews all groups (incl. harmful_seen)."""
     root = Path(root)
     folder = root/'review'/phase
     folder.mkdir(parents=True, exist_ok=True)
@@ -799,6 +808,11 @@ def make_blind_review(root, phase='validation', per_group=20, seed=2026):
         print('Existing review preserved. Do not regenerate it after scoring.')
         return public
     frame = collect_outputs(root, phase)
+    if groups is not None:
+        missing = set(groups) - set(frame['group'])
+        if missing:
+            raise ValueError(f'No outputs for review group(s): {sorted(missing)}')
+        frame = frame[frame['group'].isin(groups)]
     selected = []
     for group, sub in frame.groupby('group'):
         idsets = [set(x['id']) for _, x in sub.groupby('method')]
@@ -813,6 +827,7 @@ def make_blind_review(root, phase='validation', per_group=20, seed=2026):
         human[col] = ''
     human.to_csv(public, index=False)
     save_json(folder/'manifest.json', {'phase': phase, 'methods': sorted(frame['method'].unique()),
+                                     'groups': sorted(frame['group'].unique()),
                                      'per_group': per_group, 'seed': seed})
     return public
 
